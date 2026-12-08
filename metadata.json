@@ -1,0 +1,6 @@
+{
+  "name": "Deep Shukla — Developer Journal",
+  "description": "An IntelliJ IDEA & Android Studio inspired developer blog by Deep Shukla covering Android, Kotlin, Jetpack Compose, and mobile systems architecture.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
