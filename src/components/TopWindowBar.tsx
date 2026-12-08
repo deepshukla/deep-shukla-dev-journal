@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
+  Columns2,
   FolderTree,
   GitBranch,
   Moon,
@@ -17,6 +18,8 @@ interface TopWindowBarProps {
   onToggleTheme: () => void;
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
+  splitOpen: boolean;
+  onToggleSplit: () => void;
   onOpenMobileDrawer: () => void;
   onOpenFile: (id: WorkspaceFileId) => void;
 }
@@ -26,6 +29,8 @@ export function TopWindowBar({
   onToggleTheme,
   sidebarOpen,
   onToggleSidebar,
+  splitOpen,
+  onToggleSplit,
   onOpenMobileDrawer,
   onOpenFile,
 }: TopWindowBarProps) {
@@ -231,8 +236,23 @@ export function TopWindowBar({
         </div>
       </div>
 
-      {/* Right Zone: Find in Files Trigger + Theme Toggle */}
+      {/* Right Zone: Split Toggle + Find in Files Trigger + Theme Toggle */}
       <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={onToggleSplit}
+          aria-pressed={splitOpen}
+          title={splitOpen ? 'Close Split View (⌘\\)' : 'Split Editor Right (⌘\\)'}
+          className={`inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[12px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[#3574f0] whitespace-nowrap shrink-0 ${
+            splitOpen
+              ? 'bg-[#d4e2ff] text-[#1f3f8a] dark:bg-[#2e436e] dark:text-[#eef3ff]'
+              : 'text-[#4a4d55] hover:bg-[#e8eaef] hover:text-[#1f2328] dark:text-[#b4b7bf] dark:hover:bg-[#393b40] dark:hover:text-[#dfe1e5]'
+          }`}
+        >
+          <Columns2 className="h-3.5 w-3.5 shrink-0" />
+          <span className="hidden md:inline">Split</span>
+        </button>
+
         <button
           type="button"
           onClick={() => onOpenFile('find-in-files')}

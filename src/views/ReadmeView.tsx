@@ -24,6 +24,7 @@ Every article lives as a standalone Markdown file inside \`journal/\` with YAML 
 
 - **Find in Files**: Press \`Cmd + Shift + F\` (or \`Cmd + K\`) to search across all articles and tags.
 - **Toggle Project Tree**: Press \`Cmd + B\` to collapse or expand the left directory sidebar.
+- **Split Editor Right**: Press \`Cmd + \\\\\` to open or close side-by-side Split View.
 - **Close Tab**: Click the tab \`×\` icon or middle-click any open editor tab.
 
 ## Adding a New Journal Entry

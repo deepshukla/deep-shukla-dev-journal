@@ -4,6 +4,7 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  Columns2,
   X,
 } from 'lucide-react';
 import { JOURNAL_POSTS } from '../content/journalLoader';
@@ -13,6 +14,7 @@ import { FileTypeIcon } from './FileTypeIcon';
 interface ProjectTreeProps {
   activeFileId: WorkspaceFileId | null;
   onOpenFile: (id: WorkspaceFileId) => void;
+  onOpenInSplitRight: (id: WorkspaceFileId) => void;
   onCloseMobile?: () => void;
   isMobileDrawer?: boolean;
 }
@@ -22,6 +24,7 @@ type FolderKey = 'root' | 'src' | 'main' | 'kotlin' | 'journal';
 export function ProjectTree({
   activeFileId,
   onOpenFile,
+  onOpenInSplitRight,
   onCloseMobile,
   isMobileDrawer = false,
 }: ProjectTreeProps) {
@@ -69,21 +72,39 @@ export function ProjectTree({
   ) => {
     const isActive = activeFileId === id;
     return (
-      <button
+      <div
         key={id}
-        type="button"
-        onClick={() => handleSelectFile(id)}
-        title={titleAttr ?? label}
-        style={{ paddingLeft: `${depth * 14 + 12}px` }}
-        className={`flex w-full items-center gap-2 py-[5px] pr-3 text-left font-mono text-[12.5px] transition-colors focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#3574f0] ${
+        className={`group flex w-full items-center pr-1.5 transition-colors ${
           isActive
             ? 'bg-[#d4e2ff] font-medium text-[#111318] dark:bg-[#2e436e] dark:text-[#f2f4f8]'
             : 'text-[#343942] hover:bg-[#ebedf2] dark:text-[#c7cad1] dark:hover:bg-[#32343a]'
         }`}
       >
-        <FileTypeIcon kind={icon} className="h-3.5 w-3.5 shrink-0" />
-        <span className="truncate">{label}</span>
-      </button>
+        <button
+          type="button"
+          onClick={() => handleSelectFile(id)}
+          title={titleAttr ?? label}
+          style={{ paddingLeft: `${depth * 14 + 12}px` }}
+          className="flex min-w-0 flex-1 items-center gap-2 py-[5px] pr-1 text-left font-mono text-[12.5px] focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#3574f0]"
+        >
+          <FileTypeIcon kind={icon} className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">{label}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenInSplitRight(id);
+            onCloseMobile?.();
+          }}
+          title={`Open ${label} in Split Right`}
+          aria-label={`Open ${label} in right split pane`}
+          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[#6e7480] opacity-0 transition-opacity hover:bg-[#dce0e8] hover:text-[#111318] focus-visible:opacity-100 group-hover:opacity-100 dark:text-[#9da0a8] dark:hover:bg-[#3e4047] dark:hover:text-[#f2f4f8]"
+        >
+          <Columns2 className="h-3 w-3" />
+        </button>
+      </div>
     );
   };
 

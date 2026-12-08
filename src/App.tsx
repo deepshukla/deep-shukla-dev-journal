@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FolderTree, Rss, Search } from 'lucide-react';
+import { Columns2, FolderTree, Rss, Search } from 'lucide-react';
 import { getPostBySlug, JOURNAL_POSTS } from './content/journalLoader';
 import type {
   CursorPosition,
@@ -9,15 +9,10 @@ import type {
 } from './types/workspace';
 import { TopWindowBar } from './components/TopWindowBar';
 import { ProjectTree } from './components/ProjectTree';
-import { EditorTabBar } from './components/EditorTabBar';
+import { EditorPane } from './components/EditorPane';
 import { StatusBar } from './components/StatusBar';
-import { FileTypeIcon } from './components/FileTypeIcon';
-import { JournalIndexView } from './views/JournalIndexView';
-import { ArticleView } from './views/ArticleView';
-import { DeveloperView } from './views/DeveloperView';
-import { FindInFilesView } from './views/FindInFilesView';
-import { ReadmeView } from './views/ReadmeView';
-import { RssView } from './views/RssView';
+
+type PaneId = 'left' | 'right';
 
 function resolveTabMeta(id: WorkspaceFileId): WorkspaceTab | null {
   switch (id) {
@@ -114,6 +109,20 @@ function fileIdToHash(id: WorkspaceFileId | null): string {
   return '#journal';
 }
 
+function pickCompanionFile(current: WorkspaceFileId | null): WorkspaceFileId {
+  if (!current || current === 'journal-index') return 'developer-kt';
+  if (current === 'developer-kt') {
+    const firstPost = JOURNAL_POSTS[0];
+    return firstPost ? `post:${firstPost.slug}` : 'journal-index';
+  }
+  if (current.startsWith('post:')) {
+    const currentSlug = current.slice(5);
+    const otherPost = JOURNAL_POSTS.find((p) => p.slug !== currentSlug);
+    return otherPost ? `post:${otherPost.slug}` : 'developer-kt';
+  }
+  return 'developer-kt';
+}
+
 export default function App() {
   const [theme, setTheme] = useState<IdeTheme>(() => {
     try {
@@ -127,20 +136,35 @@ export default function App() {
 
   const initialActive = useMemo(() => readInitialFileFromHash(), []);
 
-  const [openTabIds, setOpenTabIds] = useState<WorkspaceFileId[]>(() => {
+  // Left (primary) editor group state
+  const [leftTabIds, setLeftTabIds] = useState<WorkspaceFileId[]>(() => {
     const base: WorkspaceFileId[] = ['journal-index', 'developer-kt', 'find-in-files'];
     return base.includes(initialActive) ? base : [...base, initialActive];
   });
+  const [leftActiveId, setLeftActiveId] = useState<WorkspaceFileId | null>(initialActive);
 
-  const [activeFileId, setActiveFileId] = useState<WorkspaceFileId | null>(initialActive);
+  // Right (secondary split) editor group state
+  const [splitOpen, setSplitOpen] = useState(false);
+  const [rightTabIds, setRightTabIds] = useState<WorkspaceFileId[]>([]);
+  const [rightActiveId, setRightActiveId] = useState<WorkspaceFileId | null>(null);
+  const [focusedPane, setFocusedPane] = useState<PaneId>('left');
+  const [splitRatio, setSplitRatio] = useState<number>(50);
+  const [isDraggingSplit, setIsDraggingSplit] = useState(false);
+
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
-  const [cursor, setCursor] = useState<CursorPosition>({ line: 1, column: 1 });
+  const [leftCursor, setLeftCursor] = useState<CursorPosition>({ line: 1, column: 1 });
+  const [rightCursor, setRightCursor] = useState<CursorPosition>({ line: 1, column: 1 });
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [pendingSearchTag, setPendingSearchTag] = useState<string | null>(null);
 
-  const editorScrollRef = useRef<HTMLDivElement>(null);
+  const splitContainerRef = useRef<HTMLDivElement>(null);
   const statusTimerRef = useRef<number | null>(null);
+
+  const focusedFileId =
+    splitOpen && focusedPane === 'right' ? rightActiveId : leftActiveId;
+  const focusedCursor =
+    splitOpen && focusedPane === 'right' ? rightCursor : leftCursor;
 
   // Sync Tailwind dark class on <html>
   useEffect(() => {
@@ -157,13 +181,13 @@ export default function App() {
     }
   }, [theme]);
 
-  // Sync URL hash for shareable links
+  // Sync URL hash with focused pane file
   useEffect(() => {
-    const nextHash = fileIdToHash(activeFileId);
+    const nextHash = fileIdToHash(focusedFileId);
     if (window.location.hash !== nextHash) {
       window.history.replaceState(null, '', nextHash);
     }
-  }, [activeFileId]);
+  }, [focusedFileId]);
 
   const notify = useCallback((msg: string) => {
     setStatusMessage(msg);
@@ -175,45 +199,192 @@ export default function App() {
     }, 2600);
   }, []);
 
-  const openFile = useCallback((id: WorkspaceFileId) => {
-    setOpenTabIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
-    setActiveFileId(id);
-    setCursor({ line: 1, column: 1 });
-    if (editorScrollRef.current) {
-      editorScrollRef.current.scrollTop = 0;
+  const openFileInPane = useCallback((pane: PaneId, id: WorkspaceFileId) => {
+    if (pane === 'right') {
+      setSplitOpen(true);
+      setRightTabIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+      setRightActiveId(id);
+      setRightCursor({ line: 1, column: 1 });
+      setFocusedPane('right');
+    } else {
+      setLeftTabIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+      setLeftActiveId(id);
+      setLeftCursor({ line: 1, column: 1 });
+      setFocusedPane('left');
     }
   }, []);
 
-  const closeTab = useCallback(
+  const openFileInFocusedPane = useCallback(
     (id: WorkspaceFileId) => {
-      setOpenTabIds((prev) => {
-        const index = prev.indexOf(id);
-        if (index === -1) return prev;
-        const next = prev.filter((item) => item !== id);
-
-        if (activeFileId === id) {
-          if (next.length === 0) {
-            setActiveFileId(null);
-          } else {
-            const fallbackIndex = Math.min(index, next.length - 1);
-            setActiveFileId(next[fallbackIndex]);
-          }
-          setCursor({ line: 1, column: 1 });
-        }
-
-        return next;
-      });
+      const targetPane: PaneId = splitOpen ? focusedPane : 'left';
+      openFileInPane(targetPane, id);
     },
-    [activeFileId]
+    [focusedPane, openFileInPane, splitOpen]
+  );
+
+  const openInSplitRight = useCallback(
+    (id: WorkspaceFileId) => {
+      openFileInPane('right', id);
+      const tab = resolveTabMeta(id);
+      if (tab) notify(`Opened ${tab.name} in Split Right`);
+    },
+    [notify, openFileInPane]
+  );
+
+  const closeSplit = useCallback(() => {
+    setLeftTabIds((prevLeft) => {
+      const merged = [...prevLeft];
+      for (const tabId of rightTabIds) {
+        if (!merged.includes(tabId)) {
+          merged.push(tabId);
+        }
+      }
+      return merged;
+    });
+    if (!leftActiveId && rightActiveId) {
+      setLeftActiveId(rightActiveId);
+    }
+    setSplitOpen(false);
+    setRightTabIds([]);
+    setRightActiveId(null);
+    setFocusedPane('left');
+    notify('Closed Split View');
+  }, [leftActiveId, notify, rightActiveId, rightTabIds]);
+
+  const toggleSplit = useCallback(() => {
+    if (splitOpen) {
+      closeSplit();
+      return;
+    }
+    const targetFile = pickCompanionFile(leftActiveId);
+    setSplitOpen(true);
+    setRightTabIds([targetFile]);
+    setRightActiveId(targetFile);
+    setRightCursor({ line: 1, column: 1 });
+    setFocusedPane('right');
+    const tab = resolveTabMeta(targetFile);
+    notify(tab ? `Split Right · ${tab.name}` : 'Split View enabled');
+  }, [closeSplit, leftActiveId, notify, splitOpen]);
+
+  const splitLeftActiveRight = useCallback(() => {
+    const targetFile = leftActiveId ?? pickCompanionFile(null);
+    openFileInPane('right', targetFile);
+    const tab = resolveTabMeta(targetFile);
+    notify(tab ? `Opened ${tab.name} in Split Right` : 'Split View enabled');
+  }, [leftActiveId, notify, openFileInPane]);
+
+  const swapPanes = useCallback(() => {
+    if (!splitOpen) return;
+    setLeftTabIds(rightTabIds);
+    setLeftActiveId(rightActiveId);
+    setRightTabIds(leftTabIds);
+    setRightActiveId(leftActiveId);
+    setLeftCursor(rightCursor);
+    setRightCursor(leftCursor);
+    setFocusedPane((prev) => (prev === 'left' ? 'right' : 'left'));
+    notify('Swapped Left & Right editors');
+  }, [
+    leftActiveId,
+    leftCursor,
+    leftTabIds,
+    notify,
+    rightActiveId,
+    rightCursor,
+    rightTabIds,
+    splitOpen,
+  ]);
+
+  const closeTabInPane = useCallback(
+    (pane: PaneId, id: WorkspaceFileId) => {
+      if (pane === 'right') {
+        const index = rightTabIds.indexOf(id);
+        if (index === -1) return;
+        const next = rightTabIds.filter((item) => item !== id);
+
+        if (next.length === 0) {
+          setRightTabIds([]);
+          setRightActiveId(null);
+          setSplitOpen(false);
+          setFocusedPane('left');
+        } else {
+          setRightTabIds(next);
+          if (rightActiveId === id) {
+            const fallbackIndex = Math.min(index, next.length - 1);
+            setRightActiveId(next[fallbackIndex]);
+            setRightCursor({ line: 1, column: 1 });
+          }
+        }
+        return;
+      }
+
+      const index = leftTabIds.indexOf(id);
+      if (index === -1) return;
+      const next = leftTabIds.filter((item) => item !== id);
+
+      if (next.length === 0 && splitOpen && rightTabIds.length > 0) {
+        // Promote right pane to left when left pane becomes empty
+        setLeftTabIds(rightTabIds);
+        setLeftActiveId(rightActiveId);
+        setLeftCursor(rightCursor);
+        setRightTabIds([]);
+        setRightActiveId(null);
+        setSplitOpen(false);
+        setFocusedPane('left');
+        return;
+      }
+
+      setLeftTabIds(next);
+      if (leftActiveId === id) {
+        if (next.length === 0) {
+          setLeftActiveId(null);
+        } else {
+          const fallbackIndex = Math.min(index, next.length - 1);
+          setLeftActiveId(next[fallbackIndex]);
+        }
+        setLeftCursor({ line: 1, column: 1 });
+      }
+    },
+    [leftActiveId, leftTabIds, rightActiveId, rightCursor, rightTabIds, splitOpen]
   );
 
   const handleSearchTag = useCallback(
     (tag: string) => {
       setPendingSearchTag(tag);
-      openFile('find-in-files');
+      openFileInFocusedPane('find-in-files');
     },
-    [openFile]
+    [openFileInFocusedPane]
   );
+
+  // Drag-to-resize split pane ratio on desktop
+  useEffect(() => {
+    if (!isDraggingSplit) return;
+
+    const handleMouseMove = (e: MouseEvent) => {
+      const container = splitContainerRef.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const rawPercent = ((e.clientX - rect.left) / rect.width) * 100;
+      const clamped = Math.min(72, Math.max(28, rawPercent));
+      setSplitRatio(clamped);
+    };
+
+    const handleMouseUp = () => {
+      setIsDraggingSplit(false);
+    };
+
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+
+    return () => {
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, [isDraggingSplit]);
 
   // Global IDE keyboard shortcuts
   useEffect(() => {
@@ -221,148 +392,52 @@ export default function App() {
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.shiftKey && e.key.toLowerCase() === 'f') {
         e.preventDefault();
-        openFile('find-in-files');
+        openFileInFocusedPane('find-in-files');
       } else if (mod && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        openFile('find-in-files');
+        openFileInFocusedPane('find-in-files');
       } else if (mod && e.key.toLowerCase() === 'b') {
         e.preventDefault();
         setSidebarOpen((prev) => !prev);
+      } else if (mod && e.key === '\\') {
+        e.preventDefault();
+        toggleSplit();
       } else if (e.key === 'Escape' && mobileDrawerOpen) {
         setMobileDrawerOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [mobileDrawerOpen, openFile]);
+  }, [mobileDrawerOpen, openFileInFocusedPane, toggleSplit]);
 
-  const openTabs = useMemo(
+  const leftTabs = useMemo(
     () =>
-      openTabIds
+      leftTabIds
         .map((id) => resolveTabMeta(id))
         .filter((tab): tab is WorkspaceTab => tab !== null),
-    [openTabIds]
+    [leftTabIds]
   );
 
-  const activeTab = useMemo(
-    () => (activeFileId ? resolveTabMeta(activeFileId) : null),
-    [activeFileId]
+  const rightTabs = useMemo(
+    () =>
+      rightTabIds
+        .map((id) => resolveTabMeta(id))
+        .filter((tab): tab is WorkspaceTab => tab !== null),
+    [rightTabIds]
   );
 
-  // Dynamically update bottom status bar line number on editor scroll
-  const handleEditorScroll = () => {
-    const el = editorScrollRef.current;
-    if (!el || !activeFileId) return;
-    const estimatedLine = Math.max(1, Math.floor(el.scrollTop / 26) + 1);
-    setCursor((prev) => (prev.line === estimatedLine ? prev : { line: estimatedLine, column: 1 }));
-  };
+  const leftActiveTab = useMemo(
+    () => (leftActiveId ? resolveTabMeta(leftActiveId) : null),
+    [leftActiveId]
+  );
 
-  const renderActiveEditor = () => {
-    if (!activeFileId) {
-      return (
-        <div className="flex h-full flex-col items-center justify-center px-6 py-12 text-center select-none">
-          <div className="font-mono text-[13px] font-medium text-[#5a5d66] dark:text-[#9da0a8]">
-            No files are open in the editor
-          </div>
-          <p className="mt-2 max-w-sm text-[13px] text-[#868a91] dark:text-[#767a82]">
-            Select any file from the Project tree or jump directly to one of the workspace entry points below.
-          </p>
+  const rightActiveTab = useMemo(
+    () => (rightActiveId ? resolveTabMeta(rightActiveId) : null),
+    [rightActiveId]
+  );
 
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => openFile('journal-index')}
-              className="inline-flex items-center gap-2 rounded-md border border-[#d6d9e0] bg-[#f7f8fa] px-3.5 py-2 font-mono text-[12.5px] text-[#1f2328] transition-colors hover:border-[#3574f0] hover:bg-white dark:border-[#393b40] dark:bg-[#2b2d30] dark:text-[#dfe1e5] dark:hover:border-[#4e86f5]"
-            >
-              <FileTypeIcon kind="markdown" className="h-3.5 w-3.5" />
-              <span>Journal.md</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => openFile('developer-kt')}
-              className="inline-flex items-center gap-2 rounded-md border border-[#d6d9e0] bg-[#f7f8fa] px-3.5 py-2 font-mono text-[12.5px] text-[#1f2328] transition-colors hover:border-[#3574f0] hover:bg-white dark:border-[#393b40] dark:bg-[#2b2d30] dark:text-[#dfe1e5] dark:hover:border-[#4e86f5]"
-            >
-              <FileTypeIcon kind="kotlin" className="h-3.5 w-3.5" />
-              <span>Developer.kt</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => openFile('find-in-files')}
-              className="inline-flex items-center gap-2 rounded-md border border-[#d6d9e0] bg-[#f7f8fa] px-3.5 py-2 font-mono text-[12.5px] text-[#1f2328] transition-colors hover:border-[#3574f0] hover:bg-white dark:border-[#393b40] dark:bg-[#2b2d30] dark:text-[#dfe1e5] dark:hover:border-[#4e86f5]"
-            >
-              <FileTypeIcon kind="kts" className="h-3.5 w-3.5" />
-              <span>FindInFiles.kts</span>
-            </button>
-          </div>
-
-          <div className="mt-8 space-y-1.5 font-mono text-[11.5px] text-[#868a91] dark:text-[#767a82]">
-            <div>Find in Files — ⌘⇧F</div>
-            <div>Toggle Project Tree — ⌘B</div>
-          </div>
-        </div>
-      );
-    }
-
-    if (activeFileId === 'journal-index') {
-      return <JournalIndexView onOpenFile={openFile} onSearchTag={handleSearchTag} />;
-    }
-
-    if (activeFileId === 'developer-kt') {
-      return (
-        <DeveloperView
-          theme={theme}
-          onCursorChange={setCursor}
-          onOpenFile={openFile}
-          onNotify={notify}
-        />
-      );
-    }
-
-    if (activeFileId === 'find-in-files') {
-      return (
-        <FindInFilesView
-          initialTag={pendingSearchTag}
-          onClearInitialTag={() => setPendingSearchTag(null)}
-          onOpenFile={openFile}
-        />
-      );
-    }
-
-    if (activeFileId === 'readme-md') {
-      return (
-        <ReadmeView
-          theme={theme}
-          onCursorChange={setCursor}
-          onOpenFile={openFile}
-          onNotify={notify}
-        />
-      );
-    }
-
-    if (activeFileId === 'rss-xml') {
-      return <RssView theme={theme} onCursorChange={setCursor} onNotify={notify} />;
-    }
-
-    if (activeFileId.startsWith('post:')) {
-      const slug = activeFileId.slice(5);
-      const post = getPostBySlug(slug);
-      if (post) {
-        return (
-          <ArticleView
-            key={post.slug}
-            post={post}
-            theme={theme}
-            onOpenFile={openFile}
-            onSearchTag={handleSearchTag}
-            onCursorChange={setCursor}
-            onNotify={notify}
-          />
-        );
-      }
-    }
-
-    return <JournalIndexView onOpenFile={openFile} onSearchTag={handleSearchTag} />;
-  };
+  const focusedActiveTab =
+    splitOpen && focusedPane === 'right' ? rightActiveTab : leftActiveTab;
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-[#f7f8fa] text-[#1f2328] dark:bg-[#1e1f22] dark:text-[#dfe1e5]">
@@ -372,8 +447,10 @@ export default function App() {
         onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
+        splitOpen={splitOpen}
+        onToggleSplit={toggleSplit}
         onOpenMobileDrawer={() => setMobileDrawerOpen(true)}
-        onOpenFile={openFile}
+        onOpenFile={openFileInFocusedPane}
       />
 
       {/* Main Workspace Area */}
@@ -400,12 +477,12 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => openFile('find-in-files')}
+            onClick={() => openFileInFocusedPane('find-in-files')}
             title="Find in Files (⌘⇧F)"
             aria-label="Open Find in Files"
-            aria-pressed={activeFileId === 'find-in-files'}
+            aria-pressed={focusedFileId === 'find-in-files'}
             className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
-              activeFileId === 'find-in-files'
+              focusedFileId === 'find-in-files'
                 ? 'bg-[#d4e2ff] text-[#3574f0] dark:bg-[#2e436e] dark:text-[#7aa5ff]'
                 : 'text-[#5a5d66] hover:bg-[#e8eaef] hover:text-[#1f2328] dark:text-[#9da0a8] dark:hover:bg-[#393b40] dark:hover:text-[#dfe1e5]'
             }`}
@@ -415,12 +492,27 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => openFile('rss-xml')}
+            onClick={toggleSplit}
+            title="Toggle Split View (⌘\)"
+            aria-label="Toggle Split View"
+            aria-pressed={splitOpen}
+            className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
+              splitOpen
+                ? 'bg-[#d4e2ff] text-[#3574f0] dark:bg-[#2e436e] dark:text-[#7aa5ff]'
+                : 'text-[#5a5d66] hover:bg-[#e8eaef] hover:text-[#1f2328] dark:text-[#9da0a8] dark:hover:bg-[#393b40] dark:hover:text-[#dfe1e5]'
+            }`}
+          >
+            <Columns2 className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openFileInFocusedPane('rss-xml')}
             title="RSS Feed (rss.xml)"
             aria-label="Open RSS Feed"
-            aria-pressed={activeFileId === 'rss-xml'}
+            aria-pressed={focusedFileId === 'rss-xml'}
             className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
-              activeFileId === 'rss-xml'
+              focusedFileId === 'rss-xml'
                 ? 'bg-[#d4e2ff] text-[#3574f0] dark:bg-[#2e436e] dark:text-[#7aa5ff]'
                 : 'text-[#5a5d66] hover:bg-[#e8eaef] hover:text-[#1f2328] dark:text-[#9da0a8] dark:hover:bg-[#393b40] dark:hover:text-[#dfe1e5]'
             }`}
@@ -432,7 +524,11 @@ export default function App() {
         {/* Desktop Collapsible Project Tree Panel */}
         {sidebarOpen && (
           <div className="hidden w-[264px] shrink-0 border-r border-[#dfe1e5] md:block dark:border-[#32343a]">
-            <ProjectTree activeFileId={activeFileId} onOpenFile={openFile} />
+            <ProjectTree
+              activeFileId={focusedFileId}
+              onOpenFile={openFileInFocusedPane}
+              onOpenInSplitRight={openInSplitRight}
+            />
           </div>
         )}
 
@@ -446,8 +542,9 @@ export default function App() {
             />
             <div className="relative z-10 flex h-full w-[285px] max-w-[85vw] flex-col border-r border-[#dfe1e5] bg-[#f7f8fa] shadow-xl dark:border-[#32343a] dark:bg-[#2b2d30]">
               <ProjectTree
-                activeFileId={activeFileId}
-                onOpenFile={openFile}
+                activeFileId={focusedFileId}
+                onOpenFile={openFileInFocusedPane}
+                onOpenInSplitRight={openInSplitRight}
                 onCloseMobile={() => setMobileDrawerOpen(false)}
                 isMobileDrawer
               />
@@ -455,33 +552,128 @@ export default function App() {
           </div>
         )}
 
-        {/* Right Editor Pane */}
-        <div className="flex min-w-0 flex-1 flex-col bg-white dark:bg-[#1e1f22]">
-          <EditorTabBar
-            openTabs={openTabs}
-            activeTab={activeTab}
-            onSelectTab={openFile}
-            onCloseTab={closeTab}
-            onOpenFile={openFile}
-          />
-
-          <main
-            ref={editorScrollRef}
-            onScroll={handleEditorScroll}
-            className="ide-scroll min-h-0 flex-1 overflow-y-auto bg-white dark:bg-[#1e1f22]"
+        {/* Main Editor Area (Single or Resizable Side-by-Side Split View) */}
+        <main
+          ref={splitContainerRef}
+          className="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row bg-white dark:bg-[#1e1f22]"
+        >
+          {/* Left / Primary Editor Pane */}
+          <div
+            style={splitOpen ? { flexBasis: `${splitRatio}%` } : undefined}
+            className={`flex min-h-0 min-w-0 flex-col ${
+              splitOpen ? 'h-1/2 md:h-full md:shrink-0 md:grow-0' : 'flex-1'
+            }`}
           >
-            {renderActiveEditor()}
-          </main>
-        </div>
+            <EditorPane
+              paneId="left"
+              isSplit={splitOpen}
+              isFocused={!splitOpen || focusedPane === 'left'}
+              openTabs={leftTabs}
+              activeTab={leftActiveTab}
+              activeFileId={leftActiveId}
+              theme={theme}
+              pendingSearchTag={focusedPane === 'left' ? pendingSearchTag : null}
+              onClearPendingSearchTag={() => setPendingSearchTag(null)}
+              onFocusPane={() => setFocusedPane('left')}
+              onSelectTab={(id) => openFileInPane('left', id)}
+              onCloseTab={(id) => closeTabInPane('left', id)}
+              onOpenFile={(id) => openFileInPane('left', id)}
+              onSearchTag={(tag) => {
+                setPendingSearchTag(tag);
+                openFileInPane('left', 'find-in-files');
+              }}
+              onCursorChange={setLeftCursor}
+              onNotify={notify}
+              onSplitRight={splitLeftActiveRight}
+            />
+          </div>
+
+          {/* Interactive IntelliJ Split Divider + Right Secondary Editor Pane */}
+          {splitOpen && (
+            <>
+              {/* Desktop Horizontal Resize Splitter */}
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize split editors"
+                aria-valuenow={Math.round(splitRatio)}
+                aria-valuemin={28}
+                aria-valuemax={72}
+                tabIndex={0}
+                title="Drag to resize · Double-click to reset 50/50"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  setIsDraggingSplit(true);
+                }}
+                onDoubleClick={() => {
+                  setSplitRatio(50);
+                  notify('Reset split ratio to 50 / 50');
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowLeft') {
+                    e.preventDefault();
+                    setSplitRatio((prev) => Math.max(28, prev - 4));
+                  } else if (e.key === 'ArrowRight') {
+                    e.preventDefault();
+                    setSplitRatio((prev) => Math.min(72, prev + 4));
+                  }
+                }}
+                className={`group relative hidden w-[5px] shrink-0 cursor-col-resize items-center justify-center transition-colors focus-visible:outline-none md:flex ${
+                  isDraggingSplit
+                    ? 'bg-[#3574f0]/20 dark:bg-[#4e86f5]/25'
+                    : 'bg-transparent hover:bg-[#3574f0]/15 dark:hover:bg-[#4e86f5]/20'
+                }`}
+              >
+                <span
+                  className={`h-full w-px transition-colors ${
+                    isDraggingSplit
+                      ? 'bg-[#3574f0] dark:bg-[#4e86f5]'
+                      : 'bg-[#dfe1e5] group-hover:bg-[#3574f0] dark:bg-[#32343a] dark:group-hover:bg-[#4e86f5]'
+                  }`}
+                />
+              </div>
+
+              {/* Mobile Horizontal Divider */}
+              <div className="h-px w-full shrink-0 bg-[#dfe1e5] md:hidden dark:bg-[#32343a]" />
+
+              {/* Right / Secondary Editor Pane */}
+              <div className="flex h-1/2 min-h-0 min-w-0 flex-1 flex-col md:h-full">
+                <EditorPane
+                  paneId="right"
+                  isSplit={splitOpen}
+                  isFocused={focusedPane === 'right'}
+                  openTabs={rightTabs}
+                  activeTab={rightActiveTab}
+                  activeFileId={rightActiveId}
+                  theme={theme}
+                  pendingSearchTag={focusedPane === 'right' ? pendingSearchTag : null}
+                  onClearPendingSearchTag={() => setPendingSearchTag(null)}
+                  onFocusPane={() => setFocusedPane('right')}
+                  onSelectTab={(id) => openFileInPane('right', id)}
+                  onCloseTab={(id) => closeTabInPane('right', id)}
+                  onOpenFile={(id) => openFileInPane('right', id)}
+                  onSearchTag={(tag) => {
+                    setPendingSearchTag(tag);
+                    openFileInPane('right', 'find-in-files');
+                  }}
+                  onCursorChange={setRightCursor}
+                  onNotify={notify}
+                  onSwapPanes={swapPanes}
+                  onCloseSplit={closeSplit}
+                />
+              </div>
+            </>
+          )}
+        </main>
       </div>
 
       {/* Persistent Bottom Status Bar */}
       <StatusBar
-        activeTab={activeTab}
-        cursor={cursor}
+        activeTab={focusedActiveTab}
+        cursor={focusedCursor}
         statusMessage={statusMessage}
         postCount={JOURNAL_POSTS.length}
-        onBranchClick={() => openFile('readme-md')}
+        onBranchClick={() => openFileInFocusedPane('readme-md')}
       />
     </div>
   );

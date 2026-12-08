@@ -1,33 +1,43 @@
-import { ChevronRight, X } from 'lucide-react';
+import { ArrowLeftRight, Columns2, PanelRightClose, X } from 'lucide-react';
 import type { WorkspaceFileId, WorkspaceTab } from '../types/workspace';
 import { FileTypeIcon } from './FileTypeIcon';
 
 interface EditorTabBarProps {
   openTabs: WorkspaceTab[];
   activeTab: WorkspaceTab | null;
+  isFocused?: boolean;
+  isSplit?: boolean;
+  paneId?: 'left' | 'right';
   onSelectTab: (id: WorkspaceFileId) => void;
   onCloseTab: (id: WorkspaceFileId) => void;
-  onOpenFile: (id: WorkspaceFileId) => void;
+  onSplitRight?: () => void;
+  onSwapPanes?: () => void;
+  onCloseSplit?: () => void;
 }
 
 export function EditorTabBar({
   openTabs,
   activeTab,
+  isFocused = true,
+  isSplit = false,
+  paneId = 'left',
   onSelectTab,
   onCloseTab,
-  onOpenFile,
+  onSplitRight,
+  onSwapPanes,
+  onCloseSplit,
 }: EditorTabBarProps) {
-  if (openTabs.length === 0) {
+  if (openTabs.length === 0 && !isSplit) {
     return null;
   }
 
   return (
-    <div className="shrink-0 select-none">
-      {/* Tabs Strip */}
+    <div className="flex h-9 shrink-0 select-none items-stretch border-b border-[#dfe1e5] bg-[#f7f8fa] dark:border-[#32343a] dark:bg-[#2b2d30]">
+      {/* Scrollable Tabs Strip */}
       <div
         role="tablist"
-        aria-label="Open editor tabs"
-        className="ide-scroll flex h-9 items-stretch overflow-x-auto border-b border-[#dfe1e5] bg-[#f7f8fa] dark:border-[#32343a] dark:bg-[#2b2d30]"
+        aria-label={paneId === 'right' ? 'Right editor tabs' : 'Editor tabs'}
+        className="ide-scroll flex min-w-0 flex-1 items-stretch overflow-x-auto"
       >
         {openTabs.map((tab) => {
           const isActive = activeTab?.id === tab.id;
@@ -50,7 +60,7 @@ export function EditorTabBar({
               }`}
             >
               <FileTypeIcon kind={tab.icon} className="h-3.5 w-3.5 shrink-0" />
-              <span className="max-w-[200px] truncate">{tab.name}</span>
+              <span className="max-w-[180px] truncate">{tab.name}</span>
               <button
                 type="button"
                 onClick={(e) => {
@@ -68,7 +78,11 @@ export function EditorTabBar({
               </button>
               {isActive && (
                 <span
-                  className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-[#3574f0] dark:bg-[#4e86f5]"
+                  className={`pointer-events-none absolute inset-x-0 bottom-0 h-[2px] ${
+                    isFocused
+                      ? 'bg-[#3574f0] dark:bg-[#4e86f5]'
+                      : 'bg-[#b5bac6] dark:bg-[#565963]'
+                  }`}
                   aria-hidden="true"
                 />
               )}
@@ -77,39 +91,55 @@ export function EditorTabBar({
         })}
       </div>
 
-      {/* IntelliJ Breadcrumb Bar */}
-      {activeTab && (
-        <div className="flex h-7 items-center gap-1 overflow-x-auto border-b border-[#ebecf0] bg-white px-4 font-mono text-[11.5px] text-[#6e7480] dark:border-[#2a2c31] dark:bg-[#1e1f22] dark:text-[#868a91]">
-          {activeTab.breadcrumbs.map((segment, index) => {
-            const isLast = index === activeTab.breadcrumbs.length - 1;
-            const handleCrumbClick = () => {
-              if (segment === 'deep-shukla') onOpenFile('readme-md');
-              else if (segment === 'journal') onOpenFile('journal-index');
-              else if (segment === 'kotlin') onOpenFile('developer-kt');
-            };
+      {/* Right-aligned IntelliJ Split Controls */}
+      <div className="flex shrink-0 items-center gap-0.5 border-l border-[#e6e8ec] px-1.5 dark:border-[#32343a]">
+        {paneId === 'left' && onSplitRight && (
+          <button
+            type="button"
+            onClick={onSplitRight}
+            title={
+              isSplit
+                ? 'Open active file in Right Split'
+                : 'Split Right (⌘\\)'
+            }
+            aria-label={
+              isSplit
+                ? 'Open active file in right split pane'
+                : 'Split editor right'
+            }
+            className="inline-flex h-6 w-6 items-center justify-center rounded text-[#5a5d66] transition-colors hover:bg-[#e5e8ee] hover:text-[#1f2328] focus-visible:outline-2 focus-visible:outline-[#3574f0] dark:text-[#9da0a8] dark:hover:bg-[#393b40] dark:hover:text-[#dfe1e5]"
+          >
+            <Columns2 className="h-3.5 w-3.5" />
+          </button>
+        )}
 
-            return (
-              <div key={`${segment}-${index}`} className="flex items-center gap-1 whitespace-nowrap shrink-0">
-                {index > 0 && <ChevronRight className="h-3 w-3 opacity-60" />}
-                {isLast ? (
-                  <span className="inline-flex items-center gap-1.5 text-[#343942] dark:text-[#ced0d6]">
-                    <FileTypeIcon kind={activeTab.icon} className="h-3 w-3 shrink-0" />
-                    <span>{segment}</span>
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleCrumbClick}
-                    className="rounded px-1 py-0.5 transition-colors hover:bg-[#f0f2f5] hover:text-[#1f2328] dark:hover:bg-[#2b2d30] dark:hover:text-[#dfe1e5]"
-                  >
-                    {segment}
-                  </button>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
+        {paneId === 'right' && (
+          <>
+            {onSwapPanes && (
+              <button
+                type="button"
+                onClick={onSwapPanes}
+                title="Swap Left and Right Editors"
+                aria-label="Swap left and right editor panes"
+                className="inline-flex h-6 w-6 items-center justify-center rounded text-[#5a5d66] transition-colors hover:bg-[#e5e8ee] hover:text-[#1f2328] focus-visible:outline-2 focus-visible:outline-[#3574f0] dark:text-[#9da0a8] dark:hover:bg-[#393b40] dark:hover:text-[#dfe1e5]"
+              >
+                <ArrowLeftRight className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {onCloseSplit && (
+              <button
+                type="button"
+                onClick={onCloseSplit}
+                title="Close Split View (⌘\\)"
+                aria-label="Close split view"
+                className="inline-flex h-6 w-6 items-center justify-center rounded text-[#5a5d66] transition-colors hover:bg-[#e5e8ee] hover:text-[#1f2328] focus-visible:outline-2 focus-visible:outline-[#3574f0] dark:text-[#9da0a8] dark:hover:bg-[#393b40] dark:hover:text-[#dfe1e5]"
+              >
+                <PanelRightClose className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }
