@@ -151,7 +151,7 @@ export function getPostBySlug(slug: string): JournalPost | undefined {
 }
 
 export function generateRssXml(): string {
-  const siteUrl = 'https://deepshukla.dev';
+  const siteUrl = 'https://blog.deepshukla.dev';
   const lastBuildDate = new Date(`${JOURNAL_POSTS[0]?.date ?? '2026-11-18'}T09:00:00Z`).toUTCString();
 
   const escapeXml = (str: string) =>
